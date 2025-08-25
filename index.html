@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>瞬間認識力ゲーム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- グラフ表示用のChart.jsライブラリを読み込み -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            touch-action: manipulation; /* ダブルタップによるズームを無効化 */
+        }
+        .dot {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background-color: #3b82f6; /* blue-500 */
+        }
+        .screen {
+            display: none;
+        }
+        .screen.active {
+            display: flex;
+        }
+        /* ボタンのホバー/アクティブ時のスタイル */
+        .btn {
+            transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+        .btn:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+        }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center h-screen p-4">
+
+    <div class="w-full max-w-md mx-auto bg-white rounded-2xl shadow-xl p-6 md:p-8 text-center">
+
+        <!-- スタート画面 -->
+        <div id="start-screen" class="screen active flex-col items-center justify-center space-y-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800">瞬間認識力ゲーム</h1>
+            <p class="text-gray-600">画面に一瞬だけ表示される点の数を数えよう！</p>
+            <button id="start-button" class="btn bg-blue-500 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg">
+                ゲーム開始
+            </button>
+        </div>
+
+        <!-- ゲーム画面 -->
+        <div id="game-screen" class="screen flex-col items-center justify-center">
+            <div class="w-full flex justify-between items-center mb-4">
+                <p class="text-lg font-semibold text-gray-700">レベル: <span id="level-display">1</span></p>
+                <p class="text-lg font-semibold text-gray-700">ハイスコア: <span id="highscore-display">0</span></p>
+            </div>
+            <div id="dot-container" class="relative w-full h-64 md:h-80 bg-gray-50 border-2 border-gray-200 rounded-lg mb-6 overflow-hidden">
+                <!-- ドットはここに表示されます -->
+            </div>
+            <button id="show-dots-button" class="btn bg-green-500 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg">
+                準備OK！
+            </button>
+        </div>
+
+        <!-- 入力画面 -->
+        <div id="input-screen" class="screen flex-col items-center justify-center space-y-6">
+            <h2 class="text-2xl font-bold text-gray-800">点はいくつでしたか？</h2>
+            <input type="number" id="guess-input" class="text-center text-2xl p-3 border-2 border-gray-300 rounded-lg w-48 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none" placeholder="数を入力">
+            <div class="flex space-x-4">
+                <button id="submit-button" class="btn bg-blue-500 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg">
+                    決定
+                </button>
+                <button id="pass-button" class="btn bg-yellow-500 text-white font-bold py-3 px-6 rounded-full text-lg shadow-lg">
+                    パス (残り <span id="pass-count">2</span>)
+                </button>
+            </div>
+        </div>
+        
+        <!-- 結果画面 -->
+        <div id="result-screen" class="screen flex-col items-center justify-center space-y-4">
+            <h2 id="result-title" class="text-3xl font-bold"></h2>
+            <div class="text-lg text-gray-700 space-y-2">
+                <p>正解: <span id="actual-count" class="font-bold">0</span>個</p>
+                <p>あなたの回答: <span id="user-guess" class="font-bold">0</span>個</p>
+                <p>誤差: <span id="error-count" class="font-bold">0</span></p>
+            </div>
+             <p id="result-message" class="text-gray-600 mt-2"></p>
+            <button id="next-level-button" class="btn bg-green-500 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg">
+                次のレベルへ
+            </button>
+            <button id="game-over-button" class="btn bg-red-500 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg">
+                ゲームオーバー
+            </button>
+        </div>
+
+        <!-- ゲームオーバー画面 -->
+        <div id="game-over-screen" class="screen flex-col items-center justify-center space-y-4">
+            <h2 class="text-3xl font-bold text-red-500">ゲームオーバー</h2>
+            <p class="text-xl text-gray-700">最終到達レベル: <span id="final-level" class="font-bold">0</span></p>
+            <!-- グラフを表示するためのキャンバス -->
+            <div class="w-full h-64 mt-4">
+                 <canvas id="error-chart"></canvas>
+            </div>
+            <button id="restart-button" class="btn bg-blue-500 text-white font-bold py-3 px-8 rounded-full text-lg shadow-lg mt-4">
+                もう一度挑戦
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM要素の取得
+        const screens = {
+            start: document.getElementById('start-screen'),
+            game: document.getElementById('game-screen'),
+            input: document.getElementById('input-screen'),
+            result: document.getElementById('result-screen'),
+            gameOver: document.getElementById('game-over-screen'),
+        };
+
+        const buttons = {
+            start: document.getElementById('start-button'),
+            showDots: document.getElementById('show-dots-button'),
+            submit: document.getElementById('submit-button'),
+            nextLevel: document.getElementById('next-level-button'),
+            gameOver: document.getElementById('game-over-button'),
+            restart: document.getElementById('restart-button'),
+            pass: document.getElementById('pass-button'),
+        };
+
+        const displays = {
+            level: document.getElementById('level-display'),
+            highscore: document.getElementById('highscore-display'),
+            dotContainer: document.getElementById('dot-container'),
+            guessInput: document.getElementById('guess-input'),
+            resultTitle: document.getElementById('result-title'),
+            actualCount: document.getElementById('actual-count'),
+            userGuess: document.getElementById('user-guess'),
+            errorCount: document.getElementById('error-count'),
+            resultMessage: document.getElementById('result-message'),
+            finalLevel: document.getElementById('final-level'),
+            passCount: document.getElementById('pass-count'),
+        };
+
+        // ゲームの状態変数
+        let level = 1;
+        let highscore = localStorage.getItem('dotGameHighscore') || 0;
+        let actualDotCount = 0;
+        let remainingPasses = 2;
+        let gameHistory = [];
+        let errorChart = null;
+        const DISPLAY_TIME = 1000; // 1秒
+        const MAX_ERROR_PERCENTAGE = 30; // 許容される誤差の割合(30%)
+
+        // 初期化処理
+        function init() {
+            displays.highscore.textContent = highscore;
+            buttons.start.addEventListener('click', startGame);
+            buttons.showDots.addEventListener('click', showDots);
+            buttons.submit.addEventListener('click', checkAnswer);
+            buttons.nextLevel.addEventListener('click', nextLevel);
+            buttons.gameOver.addEventListener('click', showGameOver);
+            buttons.restart.addEventListener('click', restartGame);
+            buttons.pass.addEventListener('click', usePass);
+            displays.guessInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    checkAnswer();
+                }
+            });
+        }
+
+        // 画面を切り替える関数
+        function switchScreen(screenName) {
+            Object.values(screens).forEach(screen => screen.classList.remove('active'));
+            screens[screenName].classList.add('active');
+        }
+
+        // ゲーム開始
+        function startGame() {
+            level = 1;
+            gameHistory = [];
+            remainingPasses = 2;
+            updatePassButton();
+            displays.level.textContent = level;
+            switchScreen('game');
+        }
+
+        // 点を表示する
+        function showDots() {
+            // ★★★ 不具合修正: ボタンを一度無効化して連打を防ぐ
+            buttons.showDots.disabled = true;
+
+            const baseCount = 4 + Math.round(Math.pow(level, 1.25));
+            const randomFactor = Math.floor(Math.random() * (Math.floor(level / 2) + 3)) - Math.floor(level / 3);
+            actualDotCount = Math.max(baseCount + randomFactor, level + 3);
+
+            displays.dotContainer.innerHTML = ''; 
+
+            for (let i = 0; i < actualDotCount; i++) {
+                const dot = document.createElement('div');
+                dot.className = 'dot';
+                const containerRect = displays.dotContainer.getBoundingClientRect();
+                const dotSize = 12;
+                const margin = 5;
+                dot.style.top = `${Math.random() * (containerRect.height - dotSize - margin * 2) + margin}px`;
+                dot.style.left = `${Math.random() * (containerRect.width - dotSize - margin * 2) + margin}px`;
+                displays.dotContainer.appendChild(dot);
+            }
+
+            setTimeout(() => {
+                displays.dotContainer.innerHTML = '';
+                switchScreen('input');
+                updatePassButton(); // 入力画面に切り替えるときにパスボタンの状態を更新
+                displays.guessInput.value = '';
+                displays.guessInput.focus();
+            }, DISPLAY_TIME);
+        }
+
+        // 回答をチェック
+        function checkAnswer() {
+            const userGuess = parseInt(displays.guessInput.value, 10);
+            if (isNaN(userGuess)) {
+                displays.guessInput.classList.add('border-red-500');
+                return;
+            }
+            displays.guessInput.classList.remove('border-red-500');
+
+            const error = Math.abs(actualDotCount - userGuess);
+            const errorPercentage = actualDotCount > 0 ? (error / actualDotCount) * 100 : (userGuess > 0 ? 100 : 0);
+
+            gameHistory.push({
+                level: level,
+                actualDotCount: actualDotCount,
+                userGuess: userGuess,
+                errorPercentage: errorPercentage
+            });
+
+            displays.actualCount.textContent = actualDotCount;
+            displays.userGuess.textContent = userGuess;
+            displays.errorCount.textContent = `${error}個 (${errorPercentage.toFixed(1)}%)`;
+
+            if (errorPercentage <= MAX_ERROR_PERCENTAGE) {
+                displays.resultTitle.textContent = 'クリア！';
+                displays.resultTitle.className = 'text-3xl font-bold text-green-500';
+                displays.resultMessage.textContent = `誤差${MAX_ERROR_PERCENTAGE}%以内でクリアです！`;
+                buttons.nextLevel.style.display = 'block';
+                buttons.gameOver.style.display = 'none';
+            } else {
+                displays.resultTitle.textContent = '残念！';
+                displays.resultTitle.className = 'text-3xl font-bold text-red-500';
+                displays.resultMessage.textContent = `誤差は${MAX_ERROR_PERCENTAGE}%以内に抑えましょう。`;
+                buttons.nextLevel.style.display = 'none';
+                buttons.gameOver.style.display = 'block';
+                updateHighscore();
+            }
+            switchScreen('result');
+        }
+
+        // パス機能
+        function usePass() {
+            if (remainingPasses > 0) {
+                remainingPasses--;
+                gameHistory.push({
+                    level: level,
+                    actualDotCount: 0,
+                    userGuess: 'パス',
+                    errorPercentage: 0
+                });
+                nextLevel();
+            }
+        }
+
+        // パスボタンの表示を更新
+        function updatePassButton() {
+            displays.passCount.textContent = remainingPasses;
+            buttons.pass.disabled = remainingPasses <= 0;
+        }
+
+        // 次のレベルへ
+        function nextLevel() {
+            level++;
+            displays.level.textContent = level;
+            // ★★★ 不具合修正: 次のレベルでボタンを再度有効化する
+            buttons.showDots.disabled = false;
+            switchScreen('game');
+        }
+
+        // ハイスコア更新
+        function updateHighscore() {
+            const finalClearedLevel = level - 1;
+            if (finalClearedLevel > highscore) {
+                highscore = finalClearedLevel;
+                localStorage.setItem('dotGameHighscore', highscore);
+                displays.highscore.textContent = highscore;
+            }
+        }
+        
+        // ゲームオーバー画面表示
+        function showGameOver() {
+            updateHighscore();
+            displays.finalLevel.textContent = level;
+            renderErrorChart();
+            switchScreen('gameOver');
+        }
+
+        // ゲームをリスタート
+        function restartGame() {
+            level = 1;
+            gameHistory = [];
+            remainingPasses = 2;
+            displays.level.textContent = level;
+            displays.highscore.textContent = highscore;
+            // ★★★ 不具合修正: リスタート時もボタンを有効化する
+            buttons.showDots.disabled = false;
+            switchScreen('game');
+        }
+
+        // 誤差率のグラフを描画する関数
+        function renderErrorChart() {
+            const chartCanvas = document.getElementById('error-chart');
+            if (!chartCanvas) return;
+            const ctx = chartCanvas.getContext('2d');
+
+            if (errorChart) {
+                errorChart.destroy();
+            }
+
+            const validHistory = gameHistory.filter(data => data.userGuess !== 'パス');
+            const sortedHistory = [...validHistory].sort((a, b) => a.actualDotCount - b.actualDotCount);
+
+            const labels = sortedHistory.map(data => data.actualDotCount);
+            const dataPoints = sortedHistory.map(data => data.errorPercentage);
+
+            errorChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '誤差率 (%)',
+                        data: dataPoints,
+                        fill: true,
+                        backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        pointBackgroundColor: 'rgba(59, 130, 246, 1)',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: 'rgba(59, 130, 246, 1)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: '誤差率 (%)' },
+                            ticks: { callback: (value) => value + '%' }
+                        },
+                        x: { 
+                            title: { display: true, text: '表示された点の数 (個)' },
+                            type: 'linear',
+                            ticks: { stepSize: 10 }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const data = sortedHistory[context.dataIndex];
+                                    return `レベル ${data.level}: 誤差率 ${data.errorPercentage.toFixed(1)}%`;
+                                },
+                                afterLabel: function(context) {
+                                     const data = sortedHistory[context.dataIndex];
+                                     return `(正解: ${data.actualDotCount}個, 回答: ${data.userGuess}個)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 初期化関数を呼び出し
+        init();
+    </script>
+</body>
+</html>
